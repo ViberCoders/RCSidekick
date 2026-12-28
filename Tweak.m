@@ -201,17 +201,20 @@ static void CaptureEnded(NSString *note) {
 
 // The app leaves the pictures in its temporary folder; where that is depends on the app.
 static NSString *Find(NSString *bundle, int part) {
-    NSMutableArray *folders = [NSMutableArray array];
+    NSMutableArray *folders = [FSFolders() mutableCopy];
     LSApplicationProxy *proxy = [NSClassFromString(@"LSApplicationProxy") applicationProxyForIdentifier:bundle];
     NSURL *container = proxy.dataContainerURL;
     if (container.path) [folders addObject:[container.path stringByAppendingPathComponent:@"tmp"]];
-    [folders addObjectsFromArray:@[ @"/var/mobile/tmp", @"/var/tmp", @"/tmp", NSTemporaryDirectory() ]];
+    // The newest one, in case an old picture was left behind somewhere.
+    NSString *found = nil;
+    NSDate *newest = nil;
     for (NSString *folder in folders) {
         NSString *path = [folder stringByAppendingPathComponent:FSFile(bundle, part)];
-        if ([NSFileManager.defaultManager fileExistsAtPath:path]) return path;
+        NSDate *date = [NSFileManager.defaultManager attributesOfItemAtPath:path error:NULL][NSFileModificationDate];
+        if (date && (!newest || [date compare:newest] == NSOrderedDescending)) { found = path; newest = date; }
     }
-    Log([NSString stringWithFormat:@"no picture %d in %@", part, folders]);
-    return nil;
+    if (!found) Log([NSString stringWithFormat:@"no picture %d in %@", part, folders]);
+    return found;
 }
 
 static void SavePart(NSString *bundle, int part, int parts);
@@ -299,6 +302,10 @@ static void FullShot(void) {
 }
 
 __attribute__((constructor)) static void Start(void) {
+    // 0.4.3 kept the log in a folder of its own; bring it back and drop the empty folder.
+    NSString *folder = @"/var/mobile/Documents/RCSidekick";
+    [NSFileManager.defaultManager moveItemAtPath:[folder stringByAppendingPathComponent:@"rcsidekick.log"] toPath:FSLogPath error:NULL];
+    rmdir(folder.fileSystemRepresentation);
     int token = 0;
     notify_register_dispatch("com.0utlier.rcsidekick/fullshot", &token, dispatch_get_main_queue(), ^(int ignored) {
         FullShot();

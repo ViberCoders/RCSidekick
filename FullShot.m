@@ -4,6 +4,7 @@
 #import <notify.h>
 #import "Names.h"
 #import <unistd.h>
+#import <objc/runtime.h>
 
 static const CGFloat kPartHeight = 15000; // points in one picture; longer pages carry on in another
 static const CGFloat kRepeat = 100;       // shown again at the start of the next picture
@@ -26,7 +27,7 @@ static BOOL busy, stopAsked;
     UIImage *_last;
     NSData *_lastGray;
     NSMutableArray<UIView *> *_hidden;
-    int _topTries, _endTries, _parts;
+    int _topTries, _endTries, _parts, _drawing;
     NSString *_bundle;
 }
 
@@ -65,24 +66,38 @@ static void FindScroll(UIView *view, UIScrollView **best, CGFloat *bestArea) {
 }
 
 // The A-Z strip down the side of a list would otherwise repeat on every screenful. Apple's
-// has "TableViewIndex" in its name; ones added by tweaks are found by their shape.
+// has "TableViewIndex" in its name, LetterPicker15's views come from its own file, and other
+// add-ons' are found by their shape. An empty mask hides a view even if its owner shows it again.
 - (void)hideIndexIn:(UIView *)view {
-    if (view.hidden) return;
+    if (view.hidden || view.layer.mask) return;
     CGRect place = [view convertRect:view.bounds toView:nil];
+    const char *file = class_getImageName(view.class);
     BOOL strip = place.size.width > 0 && place.size.width <= 44 && place.size.height >= 200 &&
-        (CGRectGetMaxX(place) >= _screen.width - 12 || place.origin.x <= 12);
-    if ([NSStringFromClass(view.class) containsString:@"TableViewIndex"] || (strip && ![view isKindOfClass:UIScrollView.class])) {
-        view.hidden = YES;
+        (CGRectGetMaxX(place) >= _screen.width - 12 || place.origin.x <= 12) && ![view isKindOfClass:UIScrollView.class];
+    if ([NSStringFromClass(view.class) containsString:@"TableViewIndex"] || (file && strstr(file, "LetterPicker")) || strip) {
+        Log([NSString stringWithFormat:@"app: hiding %@ %@", view.class, NSStringFromCGRect(place)]);
+        view.layer.mask = [CALayer layer];
         [_hidden addObject:view];
         return;
     }
     for (UIView *child in view.subviews) [self hideIndexIn:child];
 }
+- (void)hideIndexes {
+    if (_scroll) for (UIWindow *window in Windows()) [self hideIndexIn:window];
+}
 
 - (UIImage *)picture {
-    if (_scroll) for (UIWindow *window in Windows()) [self hideIndexIn:window];
     UIGraphicsBeginImageContextWithOptions(_screen, YES, _scale);
-    for (UIWindow *window in Windows()) [window drawViewHierarchyInRect:window.frame afterScreenUpdates:NO];
+    // 0 is the usual way. The others are for apps where that comes out blank:
+    // 1 draws only the window holding the page, 2 draws that window's layers.
+    for (UIWindow *window in (_drawing && _window ? @[ _window ] : Windows())) {
+        if (_drawing < 2) { [window drawViewHierarchyInRect:window.frame afterScreenUpdates:NO]; continue; }
+        CGContextRef context = UIGraphicsGetCurrentContext();
+        CGContextSaveGState(context);
+        CGContextTranslateCTM(context, window.frame.origin.x, window.frame.origin.y);
+        [window.layer renderInContext:context];
+        CGContextRestoreGState(context);
+    }
     UIImage *image = UIGraphicsGetImageFromCurrentImageContext();
     UIGraphicsEndImageContext();
     return image;
@@ -98,6 +113,14 @@ static void FindScroll(UIView *view, UIScrollView **best, CGFloat *bestArea) {
     CGContextRelease(context);
     CGColorSpaceRelease(space);
     return data;
+}
+
+// All one shade: nothing was really drawn.
+static BOOL Blank(NSData *gray) {
+    const uint8_t *pixel = gray.bytes;
+    int low = 255, high = 0;
+    for (NSUInteger i = 0; i < gray.length; i += 97) { low = MIN(low, pixel[i]); high = MAX(high, pixel[i]); }
+    return high - low < 4;
 }
 
 // How far (in points) the new picture really is from where the scroll position says it should be,
@@ -151,6 +174,7 @@ static void FindScroll(UIView *view, UIScrollView **best, CGFloat *bestArea) {
 
 - (void)after:(CGFloat)seconds do:(SEL)next {
     notify_post(FSName("tick", _bundle).UTF8String); // still working
+    [self hideIndexes];
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(seconds * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
         if (UIApplication.sharedApplication.applicationState == UIApplicationStateBackground) { [self finish]; return; }
         IMP method = [self methodForSelector:next];
@@ -216,7 +240,7 @@ static void FindScroll(UIView *view, UIScrollView **best, CGFloat *bestArea) {
     size_t width = _screen.width * _scale, height = (kPartHeight + _screen.height) * _scale;
     _canvas = CGBitmapContextCreate(NULL, width, height, 8, 0, space, kCGImageAlphaNoneSkipFirst | kCGBitmapByteOrder32Little);
     CGColorSpaceRelease(space);
-    if (!_canvas) return NO;
+    if (!_canvas) { Log([NSString stringWithFormat:@"app: no memory for a picture in %@", _bundle]); return NO; }
     CGContextTranslateCTM(_canvas, 0, height);
     CGContextScaleCTM(_canvas, _scale, -_scale);
     _y = 0;
@@ -235,6 +259,40 @@ static void FindScroll(UIView *view, UIScrollView **best, CGFloat *bestArea) {
     _y += bottom - top;
 }
 
+// Some jailbreak apps have no usable temporary folder, so there are others to fall back on.
+- (BOOL)write:(NSData *)data part:(int)part {
+    if (!data) { Log([NSString stringWithFormat:@"app: could not make a picture for %@", _bundle]); return NO; }
+    NSMutableString *problems = [NSMutableString string];
+    for (NSString *folder in FSFolders()) {
+        NSError *error = nil;
+        NSString *path = [folder stringByAppendingPathComponent:FSFile(_bundle, part)];
+        [NSFileManager.defaultManager removeItemAtPath:path error:NULL];
+        if ([data writeToFile:path options:NSDataWritingAtomic error:&error]) return YES;
+        [problems appendFormat:@" %@: %@", folder, error.localizedDescription];
+    }
+    Log([NSString stringWithFormat:@"app: could not save the picture.%@", problems]);
+    return NO;
+}
+
+// Cuts a plain empty area off the end of the page, leaving a small margin. Anything down
+// there (a tab bar, a message box, a button) stops the cut.
+- (void)trimEnd {
+    if (!_canvas) return;
+    const uint8_t *pixels = CGBitmapContextGetData(_canvas);
+    size_t stride = CGBitmapContextGetBytesPerRow(_canvas), width = CGBitmapContextGetWidth(_canvas);
+    long rows = lround(_y * _scale), row = rows - 1;
+    if (!pixels || row < 1) return;
+    const uint8_t *plain = pixels + row * stride; // the colour at the very bottom left
+    for (; row > 0; row--) {
+        const uint8_t *line = pixels + row * stride;
+        size_t x = 0;
+        while (x < width && abs(line[x*4] - plain[0]) < 4 && abs(line[x*4+1] - plain[1]) < 4 && abs(line[x*4+2] - plain[2]) < 4) x++;
+        if (x < width) break;
+    }
+    long keep = row + 1 + lround(24 * _scale);
+    if (keep < rows) _y = keep / _scale;
+}
+
 - (void)savePart {
     if (!_canvas) return;
     notify_post(FSName("tick", _bundle).UTF8String);
@@ -242,9 +300,8 @@ static void FindScroll(UIView *view, UIScrollView **best, CGFloat *bestArea) {
         CGImageRef all = CGBitmapContextCreateImage(_canvas);
         CGImageRef used = all ? CGImageCreateWithImageInRect(all, CGRectMake(0, 0, _screen.width * _scale, round(_y * _scale))) : NULL;
         if (used) {
-            NSString *path = [NSTemporaryDirectory() stringByAppendingPathComponent:FSFile(_bundle, _parts + 1)];
             UIImage *result = [UIImage imageWithCGImage:used scale:_scale orientation:UIImageOrientationUp];
-            if ([UIImagePNGRepresentation(result) writeToFile:path atomically:YES]) _parts++;
+            if ([self write:UIImagePNGRepresentation(result) part:_parts + 1]) _parts++;
         }
         CGImageRelease(used);
         CGImageRelease(all);
@@ -262,10 +319,19 @@ static void FindScroll(UIView *view, UIScrollView **best, CGFloat *bestArea) {
 }
 
 - (void)first {
-    if (![self startPart]) { [self finish]; return; }
     UIImage *image = [self picture];
+    NSData *gray = [self gray:image];
+    Log([NSString stringWithFormat:@"app: page is %@ %.0f points tall, %@", _scroll.class, _scroll.contentSize.height, [[Windows() valueForKey:@"class"] componentsJoinedByString:@"+"]]);
+    while (Blank(gray) && _drawing < 2) {
+        _drawing++;
+        Log([NSString stringWithFormat:@"app: picture was blank, trying way %d", _drawing]);
+        image = [self picture];
+        gray = [self gray:image];
+    }
+    if (Blank(gray)) { Log(@"app: still blank"); [self finish]; return; }
+    if (![self startPart]) { [self finish]; return; }
     [self add:image from:0 to:[self bandBottom]];
-    [self remember:image gray:[self gray:image]];
+    [self remember:image gray:gray];
     [self next];
 }
 
@@ -312,6 +378,7 @@ static void FindScroll(UIView *view, UIScrollView **best, CGFloat *bestArea) {
 // Whatever sits under the list (tab bar, message box) goes on once, at the end.
 - (void)bottom {
     [self add:_last from:_lastBandBottom to:_screen.height];
+    [self trimEnd];
     [self savePart];
     [self finish];
 }
@@ -321,7 +388,7 @@ static void FindScroll(UIView *view, UIScrollView **best, CGFloat *bestArea) {
         [_scroll setContentOffset:_oldOffset animated:NO];
         _scroll.showsVerticalScrollIndicator = _oldIndicator;
     }
-    for (UIView *view in _hidden) view.hidden = NO;
+    for (UIView *view in _hidden) view.layer.mask = nil;
     _window.userInteractionEnabled = YES;
     UIApplication.sharedApplication.idleTimerDisabled = NO;
     if (_canvas) CGContextRelease(_canvas);

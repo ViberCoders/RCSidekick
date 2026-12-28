@@ -1,8 +1,6 @@
 # RCSidekick
 
-<img src="RCSidekick-icon.png" width="128" alt="RCSidekick icon">
-
-Icon based on the RemoteCompanion icon by saihgupr (MIT license).
+<img src="layout/Library/RCSidekick/icon.png" width="128" alt="RCSidekick icon">
 
 Extra actions for RemoteCompanion, in Add-ons > RCSidekick.
 

@@ -4,6 +4,11 @@
 #define FSFile(bundle, part) [NSString stringWithFormat:@"rcsidekick-fullshot-%@-%d.png", bundle, part]
 
 #define FSLogPath @"/var/mobile/Documents/rcsidekick.log"
+// Where a picture waits until it is in Photos. Some apps can't use the first choice.
+__attribute__((unused)) static NSArray<NSString *> *FSFolders(void) {
+    return @[ NSTemporaryDirectory(), @"/var/mobile/tmp", @"/var/tmp", @"/var/mobile/Documents" ];
+}
+
 // A few lines in a file, so a problem can be tracked down without a computer.
 // Sandboxed apps can't write here, and that is fine.
 __attribute__((unused)) static void Log(NSString *line) {

@@ -1,0 +1,21 @@
+{
+  "api": 1,
+  "id": "rcsidekick",
+  "name": "RCSidekick",
+  "icon": "bolt.circle.fill",
+  "requires": [
+    "/var/jb/Library/MobileSubstrate/DynamicLibraries/RCSidekick.dylib"
+  ],
+  "actions": [
+    {
+      "command": "quickgoogle",
+      "name": "QuickGoogle",
+      "icon": "magnifyingglass",
+      "run": [
+        {
+          "notify": "com.0utlier.rcsidekick/quickgoogle"
+        }
+      ]
+    }
+  ]
+}

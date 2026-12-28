@@ -7,9 +7,12 @@ THEOS_PACKAGE_SCHEME = rootless
 
 include $(THEOS)/makefiles/common.mk
 
-TWEAK_NAME = RCSidekick
+TWEAK_NAME = RCSidekick FullShot
 RCSidekick_FILES = Tweak.m
 RCSidekick_CFLAGS = -fobjc-arc -Wno-deprecated-declarations
-RCSidekick_FRAMEWORKS = UIKit
+RCSidekick_FRAMEWORKS = UIKit MobileCoreServices
+FullShot_FILES = FullShot.m
+FullShot_CFLAGS = -fobjc-arc -Wno-deprecated-declarations
+FullShot_FRAMEWORKS = UIKit CoreGraphics
 
 include $(THEOS_MAKE_PATH)/tweak.mk

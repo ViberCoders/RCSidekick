@@ -1,9 +1,10 @@
 Package: com.0utlier.rcsidekick
 Name: RCSidekick
-Version: 0.2.0
+Version: 0.4.1
 Architecture: iphoneos-arm64
-Description: Extra actions for RemoteCompanion, starting with QuickGoogle. Inspired by theiostream.
+Description: Extra actions for RemoteCompanion: QuickGoogle and FullShot. Inspired by theiostream, tapthaker and julioverne.
 Maintainer: 0utlier
 Author: 0utlier
 Section: Tweaks
 Depends: mobilesubstrate, com.saihgupr.remotecompanion (>= 4.5.0), firmware (>= 15.0)
+Icon: file:///var/jb/Library/RCSidekick/icon.png

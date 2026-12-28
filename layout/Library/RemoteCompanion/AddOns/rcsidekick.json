@@ -4,7 +4,8 @@
   "name": "RCSidekick",
   "icon": "bolt.circle.fill",
   "requires": [
-    "/var/jb/Library/MobileSubstrate/DynamicLibraries/RCSidekick.dylib"
+    "/var/jb/Library/MobileSubstrate/DynamicLibraries/RCSidekick.dylib",
+    "/var/jb/Library/MobileSubstrate/DynamicLibraries/FullShot.dylib"
   ],
   "actions": [
     {
@@ -14,6 +15,16 @@
       "run": [
         {
           "notify": "com.0utlier.rcsidekick/quickgoogle"
+        }
+      ]
+    },
+    {
+      "command": "fullshot",
+      "name": "FullShot",
+      "icon": "camera.viewfinder",
+      "run": [
+        {
+          "notify": "com.0utlier.rcsidekick/fullshot"
         }
       ]
     }

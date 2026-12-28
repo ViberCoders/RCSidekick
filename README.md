@@ -1,5 +1,9 @@
 # RCSidekick
 
+<img src="RCSidekick-icon.png" width="128" alt="RCSidekick icon">
+
+Icon based on the RemoteCompanion icon by saihgupr (MIT license).
+
 Extra actions for RemoteCompanion, in Add-ons > RCSidekick.
 
 - **QuickGoogle**: asks what to search for, then opens a Google search in the default browser.
